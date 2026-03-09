@@ -1,0 +1,465 @@
+version: 2
+
+models:
+  - name: fct_opportunity
+    description: |
+      {{ doc("fct_overview") }}
+      
+      Transaction fact table for sales opportunities.
+      
+      **Grain:** One row per opportunity.
+      
+      {{ doc("fct_grain_concept") }}
+      
+      {{ doc("fct_additive_measures") }}
+    config:
+      contract:
+        enforced: false
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "amount >= 0"
+          config:
+            severity: warn
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          min_value: 1
+          max_value: 10000000
+      - dbt_expectations.expect_compound_columns_to_be_unique:
+          column_list: ["opportunity_id"]
+      - dbt_expectations.expect_table_aggregation_to_equal_other_table:
+          expression: sum(amount)
+          compare_model: ref("int_opportunities_enriched")
+          compare_expression: sum(amount)
+          config:
+            severity: warn
+    
+    columns:
+      - name: opportunity_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key for opportunity
+        data_type: varchar
+        constraints:
+          - type: not_null
+        tests:
+          - unique
+          - not_null
+      
+      - name: account_key
+        description: |
+          {{ doc("fct_foreign_key_pattern") }}
+          {{ doc("default_key_handling") }}
+          Foreign key to dim_account
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+              config:
+                where: "account_key != '-1'"
+      
+      - name: owner_key
+        description: Foreign key to dim_user (opportunity owner)
+        data_type: varchar
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_user')
+              field: user_key
+              config:
+                where: "owner_key != '-1'"
+      
+      - name: created_date
+        description: Date opportunity was created
+        data_type: date
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_of_type:
+              column_type: date
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: "'2000-01-01'"
+              max_value: "current_date + interval '1 year'"
+              config:
+                severity: warn
+      
+      - name: amount
+        description: Opportunity value in dollars
+        data_type: double
+        tests:
+          - not_null
+          - revenue_positive
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 100000000
+              config:
+                severity: warn
+          - dbt_expectations.expect_column_mean_to_be_between:
+              min_value: 1000
+              max_value: 1000000
+              config:
+                severity: warn
+      
+      - name: is_closed
+        description: Boolean flag indicating if opportunity is closed
+        data_type: bigint
+        tests:
+          - accepted_values:
+              values: [0, 1]
+      
+      - name: is_won
+        description: Boolean flag indicating if opportunity was won
+        data_type: bigint
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "= 0 or is_closed = 1"
+
+  - name: fct_case
+    description: |
+      {{ doc("fct_overview") }}
+      {{ doc("fct_grain_concept") }}
+      
+      Customer support case fact table.
+      Grain: One row per support case.
+    columns:
+      - name: case_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key for case
+        tests:
+          - unique
+          - not_null
+      
+      - name: account_key
+        description: Foreign key to dim_account
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+              config:
+                where: "account_key != '-1'"
+      
+      - name: owner_key
+        description: Foreign key to dim_user (case owner)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_user')
+              field: user_key
+              config:
+                where: "owner_key != '-1'"
+      
+      - name: created_date
+        description: Date case was created
+        tests:
+          - not_null
+      
+      - name: priority
+        description: Case priority (High, Medium, Low)
+      
+      - name: sla_status
+        description: SLA compliance status
+        tests:
+          - accepted_values:
+              values: ['Met SLA', 'Missed SLA']
+
+  - name: fct_lead
+    description: |
+      {{ doc("fct_overview") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("incremental_strategy") }}
+      
+      Lead conversion fact table (incremental).
+      Grain: One row per lead.
+    columns:
+      - name: lead_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key for lead
+        tests:
+          - unique
+          - not_null
+      
+      - name: owner_key
+        description: Foreign key to dim_user (lead owner)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_user')
+              field: user_key
+              config:
+                where: "owner_key != '-1'"
+      
+      - name: created_date
+        description: Date lead was created
+        tests:
+          - not_null
+      
+      - name: is_converted
+        description: Boolean flag indicating if lead was converted
+        tests:
+          - accepted_values:
+              values: [0, 1]
+
+  - name: fct_opportunity_stage_history
+    description: |
+      {{ doc("fct_overview") }}
+      {{ doc("fct_history_pattern") }}
+      {{ doc("fct_grain_concept") }}
+      
+      Opportunity stage transition history fact table.
+      Tracks each stage an opportunity passes through with timing metrics.
+      Grain: One row per opportunity per stage transition.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "days_in_stage >= 0"
+    columns:
+      - name: opportunity_stage_history_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key for each stage transition
+        tests:
+          - unique
+          - not_null
+      
+      - name: opportunity_key
+        description: Foreign key to opportunity
+        tests:
+          - not_null
+      
+      - name: account_key
+        description: Foreign key to dim_account
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+              config:
+                where: "account_key != '-1'"
+      
+      - name: user_key
+        description: Foreign key to dim_user (opportunity owner)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_user')
+              field: user_key
+              config:
+                where: "user_key != '-1'"
+      
+      - name: stage_entry_date
+        description: Date when stage was entered
+        tests:
+          - not_null
+      
+      - name: current_stage
+        description: Name of the stage
+        tests:
+          - not_null
+      
+      - name: stage_sequence_number
+        description: Sequential position of this stage
+        tests:
+          - not_null
+          - sequence_continuous:
+              partition_by: opportunity_key
+      
+      - name: days_in_stage
+        description: Number of days spent in this stage
+        tests:
+          - not_null
+      
+      - name: stage_progression_type
+        description: Type of progression (Won, Lost, New, Current, Progressing)
+        tests:
+          - not_null
+      
+      - name: is_current_stage
+        description: Flag indicating if this is the current active stage
+        tests:
+          - not_null
+
+  - name: fct_case_status_history
+    description: |
+      {{ doc("fct_overview") }}
+      {{ doc("fct_history_pattern") }}
+      {{ doc("fct_grain_concept") }}
+      
+      Case status transition history fact table.
+      Tracks each status a support case passes through with SLA metrics.
+      Grain: One row per case per status transition.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "hours_in_status >= 0"
+    columns:
+      - name: case_status_history_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key for each status transition
+        tests:
+          - unique
+          - not_null
+      
+      - name: case_key
+        description: Foreign key to case
+        tests:
+          - not_null
+      
+      - name: account_key
+        description: Foreign key to dim_account
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+              config:
+                where: "account_key != '-1'"
+      
+      - name: owner_key
+        description: Foreign key to dim_user (case owner)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_user')
+              field: user_key
+              config:
+                where: "owner_key != '-1'"
+      
+      - name: status_entry_date
+        description: Date when status was entered
+        tests:
+          - not_null
+      
+      - name: current_status
+        description: Status value
+        tests:
+          - not_null
+      
+      - name: priority
+        description: Case priority level
+      
+      - name: hours_in_status
+        description: Hours spent in this status
+        tests:
+          - not_null
+      
+      - name: sla_status
+        description: SLA compliance indicator
+        tests:
+          - accepted_values:
+              values: ['Within SLA', 'SLA Breach', 'No SLA']
+      
+      - name: sla_breach_flag
+        description: Binary flag for SLA breach (1=breach, 0=met)
+        tests:
+          - accepted_values:
+              values: [0, 1]
+      
+      - name: is_current_status
+        description: Flag indicating if this is the current status
+        tests:
+          - not_null
+
+  - name: fct_campaign_response
+    description: |
+      {{ doc("fct_overview") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Campaign performance and attribution fact table.
+      Contains aggregated metrics for each marketing campaign.
+      Grain: One row per campaign.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "converted_leads <= total_leads"
+      - dbt_utils.expression_is_true:
+          expression: "won_opportunities <= total_opportunities"
+    columns:
+      - name: campaign_response_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key for campaign
+        tests:
+          - unique
+          - not_null
+      
+      - name: campaign_key
+        description: Foreign key to dim_campaign
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_campaign')
+              field: campaign_key
+              config:
+                where: "campaign_key != '-1'"
+      
+      - name: campaign_start_date
+        description: Campaign start date
+      
+      - name: campaign_name
+        description: Campaign name
+        tests:
+          - not_null
+      
+      - name: total_leads
+        description: Total leads generated by campaign
+        tests:
+          - not_null
+      
+      - name: converted_leads
+        description: Number of converted leads
+        tests:
+          - not_null
+      
+      - name: total_opportunities
+        description: Total opportunities attributed to campaign
+        tests:
+          - not_null
+      
+      - name: won_opportunities
+        description: Number of won opportunities
+        tests:
+          - not_null
+      
+      - name: total_won_revenue
+        description: Total revenue from won opportunities
+        tests:
+          - not_null
+      
+      - name: actual_cost
+        description: Actual campaign cost
+        tests:
+          - not_null
+      
+      - name: lead_conversion_rate_pct
+        description: Lead to opportunity conversion percentage
+        tests:
+          - not_null
+      
+      - name: opportunity_win_rate_pct
+        description: Opportunity win rate percentage
+        tests:
+          - not_null
+      
+      - name: roi_percentage
+        description: Return on investment percentage
+        tests:
+          - not_null
+      
+      - name: campaign_performance_tier
+        description: Performance classification
+        tests:
+          - accepted_values:
+              values: ['High Performer', 'Profitable', 'Break Even', 'Underperforming']
+      
+      - name: is_profitable
+        description: Flag indicating if campaign was profitable
+        tests:
+          - accepted_values:
+              values: [0, 1]

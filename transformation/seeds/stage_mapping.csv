@@ -1,0 +1,8 @@
+stage_name,stage_category,stage_probability_min,stage_probability_max,stage_order
+Prospecting,Early Stage,0,10,1
+Qualification,Early Stage,10,25,2
+Needs Analysis,Middle Stage,25,50,3
+Proposal,Late Stage,50,75,4
+Negotiation,Late Stage,75,90,5
+Closed Won,Closed,100,100,6
+Closed Lost,Closed,0,0,7

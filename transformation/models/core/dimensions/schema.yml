@@ -1,0 +1,177 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: |
+      {{ doc("dim_overview") }}
+      
+      {{ doc("dim_date_usage") }}
+      
+      Date dimension table providing comprehensive date attributes for time-series analysis.
+      Generated using the dbt_date package.
+      
+      **Grain:** One row per calendar date.
+      
+      {{ doc("fiscal_year_logic") }}
+    columns:
+      - name: date_day
+        description: Calendar date (primary key)
+        tests:
+          - unique
+          - not_null
+      
+      - name: fiscal_year
+        description: Fiscal year (April start)
+        tests:
+          - not_null
+      
+      - name: fiscal_quarter
+        description: Fiscal quarter (1-4)
+        tests:
+          - not_null
+          - accepted_values:
+              values: [1, 2, 3, 4]
+
+  - name: dim_account
+    description: |
+      {{ doc("dim_overview") }}
+      
+      SCD Type 1 dimension containing customer/account master data.
+      **Grain:** One row per active account (deleted accounts excluded).
+      
+      {{ doc("dim_grain_concept") }}
+    tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          min_value: 1
+          max_value: 1000000
+      - dbt_expectations.expect_table_columns_to_match_ordered_list:
+          column_list: ["account_key", "account_id", "account_name", "account_type", "industry", "annual_revenue", "number_of_employees", "ownership", "rating", "billing_city", "billing_state", "billing_country", "parent_account_id", "parent_name", "parent_type", "account_segment", "created_date", "last_modified_date"]
+    columns:
+      - name: account_key
+        description: |
+          {{ doc("surrogate_key_strategy") }}
+          
+          Surrogate key (MD5 hash of account_id)
+        tests:
+          - unique
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_of_type:
+              column_type: varchar
+      
+      - name: account_id
+        description: Natural key from Salesforce
+        tests:
+          - unique
+          - not_null
+          - dbt_expectations.expect_column_values_to_match_regex:
+              regex: "^[a-zA-Z0-9]{15,18}$"
+              config:
+                severity: warn
+      
+      - name: account_name
+        description: Customer legal name
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_value_lengths_to_be_between:
+              min_value: 1
+              max_value: 255
+      
+      - name: annual_revenue
+        description: Annual revenue in dollars
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 1000000000000
+              config:
+                severity: warn
+      
+      - name: number_of_employees
+        description: Number of employees
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 1000000
+              config:
+                severity: warn
+      
+      - name: account_segment
+        description: Revenue-based segmentation (Enterprise, Mid-Market, SMB)
+        tests:
+          - accepted_values:
+              values: ['Enterprise', 'Mid-Market', 'SMB', 'Unknown']
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              value_set: ['Enterprise', 'Mid-Market', 'SMB', 'Unknown']
+
+  - name: dim_product
+    description: |
+      Product dimension with current pricing information.
+      Grain: One row per product.
+    columns:
+      - name: product_key
+        description: Surrogate key for product
+        tests:
+          - unique
+          - not_null
+      
+      - name: product_id
+        description: Natural key from Salesforce Product2
+        tests:
+          - unique
+          - not_null
+      
+      - name: product_name
+        description: Product name
+        tests:
+          - not_null
+
+  - name: dim_user
+    description: |
+      User dimension containing sales reps, managers, and other Salesforce users.
+      Includes role hierarchy information.
+      Grain: One row per user.
+    columns:
+      - name: user_key
+        description: Surrogate key for user
+        tests:
+          - unique
+          - not_null
+      
+      - name: user_id
+        description: Natural key from Salesforce
+        tests:
+          - unique
+          - not_null
+      
+      - name: user_name
+        description: Full name of user
+        tests:
+          - not_null
+
+  - name: dim_campaign
+    description: |
+      Marketing campaign dimension with calculated metrics.
+      Grain: One row per campaign.
+    columns:
+      - name: campaign_key
+        description: Surrogate key for campaign
+        tests:
+          - unique
+          - not_null
+      
+      - name: campaign_id
+        description: Natural key from Salesforce
+        tests:
+          - unique
+          - not_null
+      
+      - name: campaign_name
+        description: Campaign name
+        tests:
+          - not_null
+      
+      - name: conversion_rate
+        description: Lead conversion rate (converted / total leads)
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0 and conversion_rate <= 1"
+          - conversion_rate_valid

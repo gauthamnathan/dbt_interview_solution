@@ -7,7 +7,7 @@
 *.py linguist-detectable
 *.ipynb linguist-detectable
 *.csv linguist-detectable
-*.sh linguist-detectable
+*.sh text eol=lf linguist-detectable
 *.txt linguist-detectable
 Dockerfile linguist-detectable
 .dockerignore linguist-detectable

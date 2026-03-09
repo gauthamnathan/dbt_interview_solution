@@ -1,0 +1,411 @@
+version: 2
+
+models:
+  - name: int_opportunities_enriched
+    description: |
+      Intermediate model with enriched opportunity data including calculated metrics,
+      window functions, and status categorizations.
+      Feeds into fct_opportunity.
+    columns:
+      - name: opportunity_id
+        description: Opportunity natural key
+        tests:
+          - unique
+          - not_null
+      
+      - name: days_to_close
+        description: Days from creation to close date
+      
+      - name: days_since_created
+        description: Days from creation to current date
+      
+      - name: opportunity_status_group
+        description: Status grouping (Early Stage, Late Stage, Won, Lost, Active)
+        tests:
+          - accepted_values:
+              values: ['Early Stage', 'Late Stage', 'Won', 'Lost', 'Active']
+      
+      - name: is_stale
+        description: Flag for opportunities with no activity in 30+ days
+        tests:
+          - accepted_values:
+              values: [true, false]
+
+  - name: int_cases_with_duration
+    description: |
+      Intermediate model with case resolution metrics and SLA calculations.
+      Feeds into fct_case.
+    columns:
+      - name: case_id
+        description: Case natural key
+        tests:
+          - unique
+          - not_null
+      
+      - name: hours_to_resolution
+        description: Hours from creation to resolution
+      
+      - name: business_hours_to_resolution
+        description: Business hours to resolution (8 hrs/day, 5 days/week)
+      
+      - name: sla_status
+        description: SLA compliance based on priority
+        tests:
+          - accepted_values:
+              values: ['Met SLA', 'Missed SLA']
+
+  - name: int_opportunity_stage_transitions
+    description: |
+      Opportunity stage history with transition tracking and velocity metrics.
+      Calculates time spent in each stage and progression indicators.
+      Feeds into fct_opportunity_stage_history.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "hours_in_stage >= 0"
+    columns:
+      - name: opportunity_history_id
+        description: Unique identifier for each stage transition
+        tests:
+          - unique
+          - not_null
+      
+      - name: opportunityid
+        description: Opportunity natural key
+        tests:
+          - not_null
+      
+      - name: stage_sequence_number
+        description: Sequential number of this stage in opportunity lifecycle
+        tests:
+          - not_null
+      
+      - name: days_in_stage
+        description: Number of days spent in this stage
+        tests:
+          - not_null
+      
+      - name: stage_progression_type
+        description: Type of progression (Won, Lost, New, Current, Progressing)
+        tests:
+          - accepted_values:
+              values: ['Won', 'Lost', 'New', 'Current', 'Progressing to Win', 'Progressing to Loss', 'Progressing']
+      
+      - name: stage_velocity_category
+        description: Categorization of time spent in stage
+        tests:
+          - accepted_values:
+              values: ['Fast (<=7 days)', 'Normal (8-30 days)', 'Slow (31-90 days)', 'Very Slow (>90 days)']
+      
+      - name: is_current_stage
+        description: Flag indicating if this is the current stage
+        tests:
+          - not_null
+
+  - name: int_case_status_transitions
+    description: |
+      Case status history with transition tracking and SLA metrics.
+      Calculates time spent in each status and SLA compliance.
+      Feeds into fct_case_status_history.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "minutes_in_status >= 0"
+    columns:
+      - name: case_history_id
+        description: Unique identifier for each status transition
+        tests:
+          - unique
+          - not_null
+      
+      - name: caseid
+        description: Case natural key
+        tests:
+          - not_null
+      
+      - name: status_sequence_number
+        description: Sequential number of this status in case lifecycle
+        tests:
+          - not_null
+      
+      - name: current_status
+        description: Current status value
+        tests:
+          - not_null
+      
+      - name: hours_in_status
+        description: Hours spent in this status
+        tests:
+          - not_null
+      
+      - name: sla_status
+        description: SLA compliance indicator
+        tests:
+          - accepted_values:
+              values: ['Within SLA', 'SLA Breach', 'No SLA']
+      
+      - name: status_progression_type
+        description: Type of status progression
+        tests:
+          - accepted_values:
+              values: ['Resolved', 'Escalated', 'New', 'Active', 'Progressing to Resolution', 'In Progress']
+      
+      - name: response_time_category
+        description: Categorization of response time
+        tests:
+          - accepted_values:
+              values: ['Immediate (<1 hour)', 'Fast (1-24 hours)', 'Normal (1-3 days)', 'Slow (3-7 days)', 'Very Slow (>7 days)']
+      
+      - name: is_current_status
+        description: Flag indicating if this is the current status
+        tests:
+          - not_null
+
+  - name: int_campaign_attribution
+    description: |
+      Campaign performance metrics with lead and opportunity attribution.
+      Calculates ROI, conversion rates, and cost efficiency metrics.
+      Feeds into fct_campaign_response.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "total_leads >= 0"
+      - dbt_utils.expression_is_true:
+          expression: "converted_leads <= total_leads"
+    columns:
+      - name: campaign_id
+        description: Campaign natural key
+        tests:
+          - unique
+          - not_null
+      
+      - name: campaign_name
+        description: Campaign name
+        tests:
+          - not_null
+      
+      - name: total_leads
+        description: Total number of leads attributed to campaign
+        tests:
+          - not_null
+      
+      - name: converted_leads
+        description: Number of leads that converted
+        tests:
+          - not_null
+      
+      - name: total_opportunities
+        description: Total opportunities attributed to campaign
+        tests:
+          - not_null
+      
+      - name: won_opportunities
+        description: Number of won opportunities
+        tests:
+          - not_null
+      
+      - name: total_won_revenue
+        description: Total revenue from won opportunities
+        tests:
+          - not_null
+      
+      - name: lead_conversion_rate_pct
+        description: Lead to opportunity conversion rate percentage
+        tests:
+          - not_null
+      
+      - name: opportunity_win_rate_pct
+        description: Opportunity win rate percentage
+        tests:
+          - not_null
+
+  - name: int_opportunity_stage_changes
+    description: |
+      Enhanced opportunity stage history with window functions for calculating
+      stage duration, stage progression, and amount changes between stages.
+      Alternative implementation to int_opportunity_stage_transitions.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "days_in_stage >= 0"
+    columns:
+      - name: opportunity_history_id
+        description: Unique identifier for each opportun stage change record
+        tests:
+          - unique
+          - not_null
+      
+      - name: opportunityid
+        description: Opportunity FK
+        tests:
+          - not_null
+      
+      - name: stagename
+        description: Current stage name
+        tests:
+          - not_null
+      
+      - name: stage_sequence
+        description: Sequence number of this stage transition
+        tests:
+          - not_null
+      
+      - name: days_in_stage
+        description: Number of days spent in this stage
+      
+      - name: is_current_stage
+        description: Flag indicating current stage for the opportunity
+        tests:
+          - not_null
+      
+      - name: stage_movement
+        description: Type of stage movement
+        tests:
+          - accepted_values:
+              values: ['Initial', 'Forward', 'Updated']
+
+  - name: int_case_status_changes
+    description: |
+      Enhanced case status history with timing metrics and owner change tracking.
+      Calculates time in each status in both hours and days for granular analysis.
+      Alternative implementation to int_case_status_transitions.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "hours_in_status >= 0"
+    columns:
+      - name: case_history_id
+        description: Unique identifier for each case status change record
+        tests:
+          - unique
+          - not_null
+      
+      - name: caseid
+        description: Case FK
+        tests:
+          - not_null
+      
+      - name: status
+        description: Current status value
+        tests:
+          - not_null
+      
+      - name: status_sequence
+        description: Sequence number of this status change
+        tests:
+          - not_null
+      
+      - name: hours_in_status
+        description: Hours spent in this status
+      
+      - name: days_in_status
+        description: Days spent in this status
+      
+      - name: is_current_status
+        description: Flag indicating current status for the case
+        tests:
+          - not_null
+      
+      - name: status_change_type
+        description: Type of status change
+        tests:
+          - accepted_values:
+              values: ['Initial', 'Resolved', 'Escalated', 'Reopened', 'In Progress']
+
+  - name: int_monthly_metrics_base
+    description: |
+      Ephemeral model providing standard monthly KPIs across opportunities, cases, and leads.
+      Combines int_opportunity_base, int_case_base, and stg_salesforce__lead via full outer join
+      on metric_month. Exists only as a CTE in dependent models.
+      Used by: agg_business_metrics_monthly, agg_sales_rep_performance_monthly.
+    columns:
+      - name: metric_month
+        description: Truncated month for the aggregation period
+      - name: opportunities_created
+        description: Count of opportunities created in the month
+      - name: opportunities_closed
+        description: Count of closed opportunities in the month
+      - name: opportunities_won
+        description: Count of won opportunities in the month
+      - name: opportunities_lost
+        description: Count of lost opportunities in the month
+      - name: revenue_won
+        description: Total revenue from won opportunities
+      - name: open_pipeline_value
+        description: Sum of amount for open opportunities
+      - name: avg_deal_size_won
+        description: Average deal size for won opportunities
+      - name: win_rate
+        description: Ratio of won to closed opportunities
+      - name: cases_opened
+        description: Count of cases opened in the month
+      - name: cases_closed
+        description: Count of cases closed in the month
+      - name: cases_escalated
+        description: Count of escalated cases in the month
+      - name: cases_resolved
+        description: Count of resolved cases in the month
+      - name: leads_created
+        description: Count of leads created in the month
+      - name: leads_converted
+        description: Count of converted leads in the month
+      - name: leads_qualified
+        description: Count of qualified leads in the month
+      - name: lead_conversion_rate
+        description: Ratio of converted to created leads
+
+  - name: int_opportunity_base
+    description: |
+      Ephemeral model providing base opportunity data with common filters.
+      Exists only as a CTE in int_monthly_metrics_base.
+
+  - name: int_case_base
+    description: |
+      Ephemeral model providing base case data with common filters.
+      Exists only as a CTE in int_monthly_metrics_base.
+
+  - name: int_campaign_performance
+    description: |
+      Campaign performance aggregation combining leads and opportunities to calculate
+      marketing ROI, conversion rates, and cost efficiency metrics.
+      Alternative implementation to int_campaign_attribution with additional metrics.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "leads_generated >= 0"
+      - dbt_utils.expression_is_true:
+          expression: "leads_converted <= leads_generated"
+    columns:
+      - name: campaign_id
+        description: Campaign natural key
+        tests:
+          - unique
+          - not_null
+      
+      - name: campaign_name
+        description: Campaign name
+        tests:
+          - not_null
+      
+      - name: leads_generated
+        description: Total leads from this campaign
+        tests:
+          - not_null
+      
+      - name: leads_converted
+        description: Number of converted leads
+      
+      - name: opportunities_created
+        description: Opportunities attributed to campaign
+      
+      - name: opportunities_won
+        description: Won opportunities from campaign
+      
+      - name: revenue_won
+        description: Total revenue from won opportunities
+      
+      - name: lead_conversion_rate
+        description: Lead to opportunity conversion rate (decimal)
+      
+      - name: opportunity_win_rate
+        description: Opportunity win rate (decimal)
+      
+      - name: roi
+        description: Return on investment ratio
+      
+      - name: cost_per_lead
+        description: Campaign cost divided by leads generated

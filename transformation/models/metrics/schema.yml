@@ -1,0 +1,347 @@
+version: 2
+
+models:
+  - name: agg_sales_performance_daily
+    description: |
+      {{ doc("incremental_strategy") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Daily sales performance aggregate table (incremental).
+      Provides daily KPIs for sales dashboards and reporting.
+      Grain: One row per calendar date.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "opportunities_closed >= opportunities_won"
+      - dbt_utils.expression_is_true:
+          expression: "win_rate_pct >= 0 and win_rate_pct <= 100"
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          min_value: 1
+          max_value: 100000
+      - dbt_expectations.expect_table_column_count_to_be_between:
+          min_value: 10
+          max_value: 30
+    columns:
+      - name: metric_date
+        description: Date of the metrics (primary key)
+        tests:
+          - unique
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_increasing:
+              sort_column: metric_date
+              config:
+                severity: warn
+      
+      - name: opportunities_created
+        description: Number of opportunities created on this date
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 10000
+              config:
+                severity: warn
+      
+      - name: opportunities_closed
+        description: Number of opportunities closed on this date
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 10000
+              config:
+                severity: warn
+      
+      - name: opportunities_won
+        description: Number of opportunities won on this date
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 10000
+              config:
+                severity: warn
+      
+      - name: opportunities_lost
+        description: Number of opportunities lost on this date
+        tests:
+          - not_null
+      
+      - name: revenue_closed_won
+        description: Total revenue from won deals on this date
+        tests:
+          - not_null
+      
+      - name: win_rate_pct
+        description: Win rate percentage for this date
+        tests:
+          - not_null
+          - conversion_rate_valid:
+              min_value: 0
+              max_value: 100
+      
+      - name: open_opportunities
+        description: Snapshot of open opportunities on this date
+        tests:
+          - not_null
+      
+      - name: total_pipeline_value
+        description: Total value of open pipeline on this date
+        tests:
+          - not_null
+      
+      - name: weighted_pipeline_value
+        description: Pipeline weighted by probability
+
+  - name: agg_account_metrics_monthly
+    description: |
+      {{ doc("incremental_strategy") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Monthly aggregation of account performance metrics combining sales opportunities
+      and support cases. Provides customer 360 view for account health analysis.
+      Materialized incrementally for performance.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "win_rate >= 0 and win_rate <= 1"
+    columns:
+      - name: account_month_key
+        description: Surrogate key combining account and month
+        tests:
+          - unique
+          - not_null
+      
+      - name: account_key
+        description: FK to dim_account
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_account')
+              field: account_key
+      
+      - name: metrics_month
+        description: Month of aggregated metrics
+        tests:
+          - not_null
+      
+      - name: opportunities_created
+        description: Opportunities created this month
+      
+      - name: total_revenue
+        description: Revenue won this month
+      
+      - name: win_rate
+        description: Win rate for opportunities closed this month
+        tests:
+          - conversion_rate_valid
+      
+      - name: cases_opened
+        description: Support cases opened this month
+      
+      - name: engagement_score
+        description: Composite engagement score based on activity
+
+  - name: agg_sales_rep_performance_monthly
+    description: |
+      {{ doc("incremental_strategy") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Monthly sales representative performance metrics including pipeline, revenue,
+      quota attainment, and productivity scores. Materialized incrementally.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "win_rate >= 0 and win_rate <= 1"
+      - dbt_utils.expression_is_true:
+          expression: "conversion_rate >= 0 and conversion_rate <= 1"
+    columns:
+      - name: rep_month_key
+        description: Surrogate key combining user and month
+        tests:
+          - unique
+          - not_null
+      
+      - name: user_key
+        description: FK to dim_user (sales rep)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_user')
+              field: user_key
+      
+      - name: metrics_month
+        description: Month of performance metrics
+        tests:
+          - not_null
+      
+      - name: pipeline_value
+        description: Total value of open pipeline
+      
+      - name: total_revenue
+        description: Revenue closed this month
+      
+      - name: deals_won
+        description: Number of deals won
+      
+      - name: win_rate
+        description: Win rate (won/closed)
+      
+      - name: quota_attainment_pct
+        description: Percentage of monthly quota achieved
+      
+      - name: quota_achieved
+        description: Flag indicating quota achievement
+        tests:
+          - accepted_values:
+              values: [true, false]
+
+  - name: agg_support_metrics_daily
+    description: |
+      {{ doc("incremental_strategy") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Daily support operations metrics including case volume, SLA compliance,
+      resolution times, and backlog tracking. Materialized incrementally.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "sla_compliance_rate >= 0 and sla_compliance_rate <= 1"
+      - dbt_utils.expression_is_true:
+          expression: "reopen_rate >= 0 and reopen_rate <= 1"
+    columns:
+      - name: date_key
+        description: Surrogate key for date
+        tests:
+          - unique
+          - not_null
+      
+      - name: metric_date
+        description: Date of metrics
+        tests:
+          - not_null
+      
+      - name: cases_opened
+        description: Cases opened on this date
+      
+      - name: cases_closed
+        description: Cases closed on this date
+      
+      - name: backlog_size
+        description: Cumulative open cases
+      
+      - name: avg_resolution_days
+        description: Average resolution time in days
+      
+      - name: sla_compliance_rate
+        description: Percentage of cases meeting SLA
+      
+      - name: cases_within_sla
+        description: Count of cases resolved within SLA
+      
+      - name: cases_breached_sla
+        description: Count of cases breaching SLA
+
+  - name: agg_campaign_roi_summary
+    description: |
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Campaign-level ROI and performance summary with calculated efficiency metrics.
+      Combines lead generation, opportunity creation, and revenue attribution.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "qualification_rate >= 0 and qualification_rate <= 1"
+      - dbt_utils.expression_is_true:
+          expression: "lead_conversion_rate >= 0 and lead_conversion_rate <= 1"
+    columns:
+      - name: campaign_roi_key
+        description: Surrogate key for campaign
+        tests:
+          - unique
+          - not_null
+      
+      - name: campaign_key
+        description: FK to dim_campaign
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_campaign')
+              field: campaign_key
+      
+      - name: campaign_id
+        description: Natural key for campaign
+        tests:
+          - unique
+          - not_null
+      
+      - name: actual_cost
+        description: Actual campaign spend
+      
+      - name: revenue_won
+        description: Revenue attributed to campaign
+      
+      - name: leads_generated
+        description: Total leads from campaign
+      
+      - name: roi
+        description: Return on investment ratio
+      
+      - name: cost_per_lead
+        description: Cost per lead generated
+      
+      - name: roi_tier
+        description: Performance tier based on ROI
+        tests:
+          - accepted_values:
+              values: ['Excellent', 'Good', 'Acceptable', 'Break Even', 'Loss']
+
+  - name: agg_business_metrics_monthly
+    description: |
+      {{ doc("incremental_strategy") }}
+      {{ doc("fct_grain_concept") }}
+      {{ doc("fct_additive_measures") }}
+      
+      Executive-level monthly KPI rollup combining sales, customer, support, and lead metrics.
+      Provides comprehensive business health view for dashboards and reporting.
+      Materialized incrementally.
+    tests:
+      - dbt_utils.expression_is_true:
+          expression: "win_rate >= 0 and win_rate <= 1"
+      - dbt_utils.expression_is_true:
+          expression: "customer_retention_rate >= 0 and customer_retention_rate <= 1"
+    columns:
+      - name: month_key
+        description: Surrogate key for month
+        tests:
+          - unique
+          - not_null
+      
+      - name: metrics_month
+        description: Month of business metrics
+        tests:
+          - not_null
+      
+      - name: new_arr
+        description: New Annual Recurring Revenue
+      
+      - name: total_revenue
+        description: Total revenue for the month
+      
+      - name: new_pipeline_created
+        description: Value of new pipeline created
+      
+      - name: deals_won
+        description: Number of deals won
+      
+      - name: win_rate
+        description: Win rate for closed opportunities
+      
+      - name: new_customers
+        description: Number of new customers acquired
+      
+      - name: active_customers
+        description: Total active customers
+      
+      - name: customer_retention_rate
+        description: Month-over-month customer retention rate
